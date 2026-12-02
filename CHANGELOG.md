@@ -4,7 +4,7 @@ All notable changes to jingra are listed here. The project follows
 [semantic versioning](https://semver.org/). While the major version is 0, the command line and
 configuration format may still change between minor versions.
 
-## Unreleased
+## 0.4.0 - 2026-12-02
 
 ### Added
 
@@ -17,12 +17,21 @@ configuration format may still change between minor versions.
   include `report.html`, a self-contained interactive page for filtering variants, switching
   between throughput and latency, and inspecting the settings behind every point.
 - Query templates can sweep `rescore` and `ignore` with `{{param}}` placeholders, like
-  `oversampling` and `hnsw_ef`. `rescore: false` on its own is now sent to Qdrant; before, the
-  quantization settings were only sent when `oversampling` was set.
+  `oversampling` and `hnsw_ef`.
 - `report.datasets` limits a report to some datasets, and `report.title` prefixes the chart
   captions, so one run can write several focused charts.
 - Charts use 16 colors and change the marker shape when they run out, so charts with many
   series stay readable.
+
+### Changed
+
+- `rescore: false` in a query template is now sent to Qdrant on its own. Before, quantization
+  settings were only sent when `oversampling` was also set, so a template with only
+  `rescore: false` silently searched with Qdrant's default rescoring. Templates without a
+  `rescore` key behave exactly as before.
+- The pinned Qdrant version (`engine-versions/.qdrant`) moves from 1.18.0 to 1.20.3. It is used
+  by the integration tests, the demos and the GloVe benchmark, whose published results were
+  measured again on 1.20.3.
 
 ## 0.3.0 - 2026-11-17
 
