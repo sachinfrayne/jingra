@@ -51,6 +51,14 @@ setup, caveats and how to reproduce it.
 
 ![Recall vs throughput](benchmarks/glove-100-hnsw/results/recall_vs_throughput.svg)
 
+## Which quantization suits your vectors?
+
+[benchmarks/quantization](benchmarks/quantization/) compares full precision with every Qdrant
+quantization method and compressed storage type on **your own** vectors and queries: drop your
+files into two folders, adjust one YAML file, and run one command. It computes the correct
+answers by brute force, sweeps the query settings, and writes Pareto charts and a summary
+table. It needs only Docker.
+
 ## Configuration
 
 Configuration is YAML-based. Connection credentials are read from environment variables at runtime.

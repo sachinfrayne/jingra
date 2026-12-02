@@ -4,6 +4,26 @@ All notable changes to jingra are listed here. The project follows
 [semantic versioning](https://semver.org/). While the major version is 0, the command line and
 configuration format may still change between minor versions.
 
+## Unreleased
+
+### Added
+
+- `benchmarks/quantization`: a bring-your-own-data benchmark that compares full precision with every
+  Qdrant quantization method (scalar, TurboQuant 1 to 8 bits, binary 1 to 2 bits and
+  asymmetric, product) and compressed storage types (`float16`, `turbo16`, `turbo8`,
+  `turbo4`) on your own vectors. Put vectors in `data/` and `queries/`, edit
+  `experiment.yaml`, and run one command; golden answers are computed by brute force unless
+  you supply your own. Ships with a 1536-dimension example and runs only in Docker. Results
+  include `report.html`, a self-contained interactive page for filtering variants, switching
+  between throughput and latency, and inspecting the settings behind every point.
+- Query templates can sweep `rescore` and `ignore` with `{{param}}` placeholders, like
+  `oversampling` and `hnsw_ef`. `rescore: false` on its own is now sent to Qdrant; before, the
+  quantization settings were only sent when `oversampling` was set.
+- `report.datasets` limits a report to some datasets, and `report.title` prefixes the chart
+  captions, so one run can write several focused charts.
+- Charts use 16 colors and change the marker shape when they run out, so charts with many
+  series stay readable.
+
 ## 0.3.0 - 2026-11-17
 
 First release of the Rust rewrite. jingra is a benchmarking tool for vector search engines,
