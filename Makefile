@@ -46,7 +46,7 @@ docker-build:
 # the Rust rewrite), not literal 100% -- see AGENTS.md for why, and raise it as coverage improves.
 coverage:
 	@echo "\n::: Generating coverage report"
-	cargo llvm-cov --html --fail-under-lines 94 --fail-under-regions 93
+	cargo llvm-cov --html --fail-under-lines 94 --fail-under-regions 93.5
 	@open target/llvm-cov/html/index.html || xdg-open target/llvm-cov/html/index.html || echo "Coverage report: target/llvm-cov/html/index.html"
 
 clean:

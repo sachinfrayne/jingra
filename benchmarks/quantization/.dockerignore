@@ -1,0 +1,8 @@
+# The prepare image only needs requirements.txt and prepare/; your data reaches the container
+# through a mounted folder, so keep it (and results) out of the build context.
+work
+data
+queries
+golden
+**/__pycache__
+**/.pytest_cache
