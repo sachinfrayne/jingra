@@ -115,6 +115,10 @@ impl QueryParams {
         self.get(key)?.as_f64()
     }
 
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        self.get(key)?.as_bool()
+    }
+
     pub fn get_float_list(&self, key: &str) -> Option<Vec<f32>> {
         if let Some(v) = self.vectors.get(key) {
             return Some(v.to_vec());
@@ -263,6 +267,16 @@ mod tests {
         assert_eq!(p.get_integer("size"), Some(10));
         assert_eq!(p.get_float_list("query_vector"), Some(vec![1.0, 2.0]));
         assert_eq!(p.get_integer("missing"), None);
+    }
+
+    #[test]
+    fn query_params_get_bool_reads_json_booleans_only() {
+        let mut p = QueryParams::default();
+        p.put("rescore", true);
+        p.put("text", "true");
+        assert_eq!(p.get_bool("rescore"), Some(true));
+        assert_eq!(p.get_bool("text"), None);
+        assert_eq!(p.get_bool("missing"), None);
     }
 
     #[test]

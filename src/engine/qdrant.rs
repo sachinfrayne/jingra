@@ -8,7 +8,7 @@ use crate::model::{Document, QueryParams, QueryResponse};
 use async_trait::async_trait;
 use qdrant_client::qdrant::{
     Condition, CreateFieldIndexCollectionBuilder, FieldType, Filter, PointId, PointStruct,
-    QueryPointsBuilder, QuantizationSearchParamsBuilder, SearchParamsBuilder,
+    QuantizationSearchParams, QueryPointsBuilder, SearchParamsBuilder,
 };
 use qdrant_client::{Payload, Qdrant, QdrantError};
 use serde_json::Value;
@@ -301,12 +301,8 @@ impl BenchmarkEngine for QdrantEngine {
             if let Some(ef) = compiled.hnsw_ef.resolve(params) {
                 search_params = search_params.hnsw_ef(ef.max(0) as u64);
             }
-            if let Some(oversampling) = compiled.quant_oversampling.resolve(params) {
-                search_params = search_params.quantization(
-                    QuantizationSearchParamsBuilder::default()
-                        .rescore(compiled.quant_rescore)
-                        .oversampling(oversampling),
-                );
+            if let Some(quantization) = compiled.quantization_params(params) {
+                search_params = search_params.quantization(quantization);
             }
         }
 
@@ -757,6 +753,51 @@ impl VectorExpr {
     }
 }
 
+/// A boolean that is either fixed in the template (`true`, `false`, or the strings `"true"` /
+/// `"false"`) or taken from a `{{param}}` placeholder, so it can be swept like `hnsw_ef`.
+#[derive(Debug, Clone, PartialEq)]
+struct BoolExpr {
+    literal: Option<bool>,
+    param: Option<String>,
+}
+
+impl BoolExpr {
+    fn none() -> Self {
+        Self { literal: None, param: None }
+    }
+
+    fn literal(value: bool) -> Self {
+        Self { literal: Some(value), param: None }
+    }
+
+    fn resolve(&self, params: &QueryParams) -> Option<bool> {
+        self.literal.or_else(|| self.param.as_deref().and_then(|p| params.get_bool(p)))
+    }
+
+    fn compile(node: Option<&Value>) -> Self {
+        match node {
+            Some(Value::Bool(b)) => Self::literal(*b),
+            Some(Value::String(s)) => {
+                let trimmed = s.trim();
+                if let Some(inner) = trimmed.strip_prefix("{{").and_then(|x| x.strip_suffix("}}")) {
+                    let name = inner.trim();
+                    Self {
+                        literal: None,
+                        param: if name.is_empty() { None } else { Some(name.to_string()) },
+                    }
+                } else {
+                    match trimmed {
+                        "true" => Self::literal(true),
+                        "false" => Self::literal(false),
+                        _ => Self::none(),
+                    }
+                }
+            }
+            _ => Self::none(),
+        }
+    }
+}
+
 /// Turns a JSON scalar into the `{{param}}`-or-literal expression text `IntExpr`/`DoubleExpr`
 /// compile from. Numbers and strings are both accepted.
 fn json_scalar_to_text(node: Option<&Value>) -> Option<String> {
@@ -773,7 +814,10 @@ struct CompiledQueryTemplate {
     limit: IntExpr,
     hnsw_ef: IntExpr,
     exact: bool,
-    quant_rescore: bool,
+    quant_rescore: BoolExpr,
+    /// True when the template has a `quantization` block but no `rescore` key.
+    quant_rescore_implicit: bool,
+    quant_ignore: BoolExpr,
     quant_oversampling: DoubleExpr,
     static_filter: Option<Filter>,
     with_payload: bool,
@@ -791,14 +835,18 @@ impl CompiledQueryTemplate {
         let exact = params.and_then(|p| p.get("exact")).and_then(Value::as_bool).unwrap_or(false);
 
         let mut hnsw_ef = IntExpr::none();
-        let mut quant_rescore = true;
+        let mut quant_rescore = BoolExpr::none();
+        let mut quant_rescore_implicit = false;
+        let mut quant_ignore = BoolExpr::none();
         let mut quant_oversampling = DoubleExpr::none();
         if !exact
             && let Some(p) = params
         {
             hnsw_ef = IntExpr::compile(json_scalar_to_text(p.get("hnsw_ef")).as_deref());
             if let Some(q) = p.get("quantization") {
-                quant_rescore = q.get("rescore").and_then(Value::as_bool).unwrap_or(true);
+                quant_rescore_implicit = q.get("rescore").is_none();
+                quant_rescore = BoolExpr::compile(q.get("rescore"));
+                quant_ignore = BoolExpr::compile(q.get("ignore"));
                 quant_oversampling = DoubleExpr::compile(json_scalar_to_text(q.get("oversampling")).as_deref());
             }
         }
@@ -813,11 +861,32 @@ impl CompiledQueryTemplate {
             hnsw_ef,
             exact,
             quant_rescore,
+            quant_rescore_implicit,
+            quant_ignore,
             quant_oversampling,
             static_filter,
             with_payload,
             with_vector,
         }
+    }
+}
+
+impl CompiledQueryTemplate {
+    /// The quantization search settings for one query, or `None` when nothing resolves, which
+    /// leaves Qdrant's defaults in place. Settings that do not resolve stay unset, so one
+    /// template serves both quantized and unquantized variants of a sweep.
+    ///
+    /// Without a `rescore` key, rescoring is switched on whenever other quantization settings
+    /// are sent, exactly as before this was configurable; it never sends settings on its own.
+    fn quantization_params(&self, params: &QueryParams) -> Option<QuantizationSearchParams> {
+        let explicit_rescore = if self.quant_rescore_implicit { None } else { self.quant_rescore.resolve(params) };
+        let ignore = self.quant_ignore.resolve(params);
+        let oversampling = self.quant_oversampling.resolve(params);
+        if explicit_rescore.is_none() && ignore.is_none() && oversampling.is_none() {
+            return None;
+        }
+        let rescore = if self.quant_rescore_implicit { Some(true) } else { explicit_rescore };
+        Some(QuantizationSearchParams { ignore, rescore, oversampling })
     }
 }
 
@@ -947,10 +1016,61 @@ mod tests {
         assert_eq!(compiled.limit.resolve(&params), Some(10));
         assert!(!compiled.exact);
         assert_eq!(compiled.hnsw_ef.resolve(&params), Some(64));
-        assert!(compiled.quant_rescore);
+        assert_eq!(compiled.quant_rescore.resolve(&params), Some(true));
         assert_eq!(compiled.quant_oversampling.resolve(&params), Some(2.0));
         assert!(!compiled.with_payload);
         assert!(!compiled.with_vector);
+    }
+
+    #[test]
+    fn rescore_and_ignore_can_be_swept_as_params() {
+        let doc = json!({"vector": "{{query_vector}}", "params": {"quantization": {
+            "rescore": "{{rescore}}", "ignore": "{{ignore}}", "oversampling": "{{oversampling}}"}}});
+        let compiled = CompiledQueryTemplate::compile(&doc);
+
+        let on = params_with(&[("rescore", json!(true)), ("ignore", json!(false)), ("oversampling", json!(2.0))]);
+        let q = compiled.quantization_params(&on).expect("quantization params");
+        assert_eq!((q.rescore, q.ignore, q.oversampling), (Some(true), Some(false), Some(2.0)));
+
+        let off = params_with(&[("rescore", json!(false))]);
+        let q = compiled.quantization_params(&off).expect("rescore alone must still be sent");
+        assert_eq!((q.rescore, q.ignore, q.oversampling), (Some(false), None, None));
+    }
+
+    #[test]
+    fn quantization_params_are_omitted_when_nothing_resolves() {
+        // A template with only placeholders, run without those params (for example the
+        // unquantized baseline in a sweep), must not send any quantization settings.
+        let doc = json!({"params": {"quantization": {"rescore": "{{rescore}}", "oversampling": "{{oversampling}}"}}});
+        assert!(CompiledQueryTemplate::compile(&doc).quantization_params(&QueryParams::default()).is_none());
+
+        let no_block = json!({"params": {"hnsw_ef": 64}});
+        assert!(CompiledQueryTemplate::compile(&no_block).quantization_params(&QueryParams::default()).is_none());
+    }
+
+    #[test]
+    fn rescore_literals_and_the_backward_compatible_default() {
+        let literal = json!({"params": {"quantization": {"rescore": false, "oversampling": 3.0}}});
+        let q = CompiledQueryTemplate::compile(&literal).quantization_params(&QueryParams::default()).unwrap();
+        assert_eq!((q.rescore, q.oversampling), (Some(false), Some(3.0)));
+
+        // Existing templates without a rescore key keep the old behavior: rescore on.
+        let legacy = json!({"params": {"quantization": {"oversampling": "{{oversampling}}"}}});
+        let q = CompiledQueryTemplate::compile(&legacy)
+            .quantization_params(&params_with(&[("oversampling", json!(2.0))]))
+            .unwrap();
+        assert_eq!((q.rescore, q.oversampling), (Some(true), Some(2.0)));
+    }
+
+    #[test]
+    fn bool_expr_compiles_literals_strings_and_placeholders() {
+        let none = QueryParams::default();
+        assert_eq!(BoolExpr::compile(Some(&json!(true))).resolve(&none), Some(true));
+        assert_eq!(BoolExpr::compile(Some(&json!("false"))).resolve(&none), Some(false));
+        assert_eq!(BoolExpr::compile(Some(&json!("{{r}}"))).resolve(&params_with(&[("r", json!(true))])), Some(true));
+        assert_eq!(BoolExpr::compile(Some(&json!("{{r}}"))).resolve(&none), None);
+        assert_eq!(BoolExpr::compile(Some(&json!("maybe"))).resolve(&none), None);
+        assert_eq!(BoolExpr::compile(None).resolve(&none), None);
     }
 
     #[test]
