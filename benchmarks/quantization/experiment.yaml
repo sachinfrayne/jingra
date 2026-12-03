@@ -1,0 +1,80 @@
+# Quantization experiment: the one file to edit.
+#
+# Put your vectors in data/, your query vectors in queries/, run ./run.sh, and read the charts
+# in work/report/. Golden (correct) answers are computed by brute force into golden/ unless
+# you put your own there. See README.md for file formats.
+
+# Qdrant version to test. 1.20 or newer is needed for TurboQuant 8-bit and the turbo8 and
+# turbo16 datatypes.
+qdrant_version: 1.20.3
+
+# How vectors are compared: cosine, dot, or euclid. Use what your embedding model expects.
+distance: cosine
+
+# Recall is measured on the top_k results of every query (recall@10 here).
+top_k: 10
+
+# Where your files are, relative to this file, and which fields hold the id and the vector.
+# .npy files carry no ids; their rows are numbered instead.
+data:    { folder: data,    id_field: id, vector_field: vector }
+queries: { folder: queries, id_field: id, vector_field: vector }
+golden:  { folder: golden }
+
+# HNSW graph settings, the same for every variant (16 and 100 are Qdrant's defaults).
+hnsw: { m: 16, ef_construct: 100 }
+
+# Query-time settings to sweep. Every variant is run with every combination that makes sense
+# for it: variants without quantization only sweep hnsw_ef, and oversampling is only swept
+# when rescore is on (it has no effect without rescoring).
+search:
+  hnsw_ef: [16, 32, 64, 128, 256]
+  oversampling: [1.0, 2.0, 4.0]
+  rescore: [true, false]
+
+# What to compare. Each variant is loaded into a fresh collection, one at a time. Delete or
+# comment out a line to skip it. The quantization and datatype values are copied unchanged
+# into Qdrant's collection settings, so any option in the Qdrant docs works here:
+# https://qdrant.tech/documentation/manage-data/quantization/
+variants:
+  # Full precision. Always keep one plain float32 variant: it is the baseline on every chart.
+  - { name: float32,          group: baseline }
+
+  # Scalar: 8 bits per dimension (4x smaller).
+  - { name: scalar-int8,      group: scalar,  quantization: { scalar: { type: int8, quantile: 0.99 } } }
+
+  # TurboQuant: 8, 4, 2, 1.5 or 1 bits per dimension (4x to 32x smaller).
+  - { name: turbo-8bit,       group: turbo,   quantization: { turbo: { bits: bits8 } } }
+  - { name: turbo-4bit,       group: turbo,   quantization: { turbo: { bits: bits4 } } }
+  - { name: turbo-2bit,       group: turbo,   quantization: { turbo: { bits: bits2 } } }
+  - { name: turbo-1.5bit,     group: turbo,   quantization: { turbo: { bits: bits1_5 } } }
+  - { name: turbo-1bit,       group: turbo,   quantization: { turbo: { bits: bits1 } } }
+
+  # Binary: 1, 1.5 or 2 bits per dimension, plus 1-bit with 8-bit queries (asymmetric).
+  - { name: binary-1bit,      group: binary,  quantization: { binary: {} } }
+  - { name: binary-1.5bit,    group: binary,  quantization: { binary: { encoding: one_and_half_bits } } }
+  - { name: binary-2bit,      group: binary,  quantization: { binary: { encoding: two_bits } } }
+  - { name: binary-1bit-asym, group: binary,  quantization: { binary: { query_encoding: scalar8bits } } }
+
+  # Product: up to 64x smaller, usually slower and less accurate.
+  - { name: product-x16,      group: product, quantization: { product: { compression: x16 } } }
+
+  # Storage datatypes: the stored vectors themselves are smaller (no separate quantized copy).
+  - { name: float16-storage,  group: datatype, datatype: float16 }
+  - { name: turbo16-storage,  group: datatype, datatype: turbo16 }
+  - { name: turbo8-storage,   group: datatype, datatype: turbo8 }
+  - { name: turbo4-storage,   group: datatype, datatype: turbo4 }
+
+# Concurrent queries, and passes over all queries per setting (warmup passes are discarded).
+workers: 4
+rounds: { warmup: 1, measured: 3 }
+
+# summary.md reports, per variant, the fastest setting that reaches this recall.
+summary: { target_recall: 0.95 }
+
+# "./run.sh quick": a few variants and settings, for a fast check that everything works.
+quick:
+  variants: [float32, scalar-int8, turbo-4bit, binary-2bit, float16-storage]
+  hnsw_ef: [32, 128]
+  oversampling: [2.0]
+  rescore: [true]
+  measured_rounds: 1

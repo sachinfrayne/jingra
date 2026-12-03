@@ -172,7 +172,9 @@ fn format_tick(v: f64) -> String {
     }
 }
 
-const SERIES_COLORS: [RGBColor; 8] = [
+/// Sixteen colors that stay distinguishable on white: the ten "tab10" colors followed by six
+/// darker or lighter variants.
+const SERIES_COLORS: [RGBColor; 16] = [
     RGBColor(31, 119, 180),
     RGBColor(214, 39, 40),
     RGBColor(44, 160, 44),
@@ -181,12 +183,67 @@ const SERIES_COLORS: [RGBColor; 8] = [
     RGBColor(23, 190, 207),
     RGBColor(140, 86, 75),
     RGBColor(127, 127, 127),
+    RGBColor(188, 189, 34),
+    RGBColor(227, 119, 194),
+    RGBColor(0, 63, 122),
+    RGBColor(128, 0, 38),
+    RGBColor(0, 100, 0),
+    RGBColor(166, 86, 0),
+    RGBColor(84, 39, 143),
+    RGBColor(0, 0, 0),
 ];
+
+/// Frontier point shape. Changes each time the color palette wraps, so every series in a
+/// chart with more series than colors still looks different.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum MarkerShape {
+    Circle,
+    Triangle,
+    Cross,
+}
+
+const MARKER_SHAPES: [MarkerShape; 3] = [MarkerShape::Circle, MarkerShape::Triangle, MarkerShape::Cross];
+
+#[derive(Debug, Clone, Copy)]
+struct SeriesStyle {
+    color: RGBColor,
+    marker: MarkerShape,
+}
+
+/// Outline (in pixels, around `(cx, cy)`) of a legend marker: an octagon for circles, a
+/// triangle, or a plus sign for crosses.
+fn legend_marker_outline(marker: MarkerShape, cx: i32, cy: i32) -> Vec<(i32, i32)> {
+    let points: &[(i32, i32)] = match marker {
+        MarkerShape::Circle => &[(-2, -4), (2, -4), (4, -2), (4, 2), (2, 4), (-2, 4), (-4, 2), (-4, -2)],
+        MarkerShape::Triangle => &[(0, -5), (5, 4), (-5, 4)],
+        MarkerShape::Cross => &[(-1, -5), (1, -5), (1, -1), (5, -1), (5, 1), (1, 1), (1, 5), (-1, 5), (-1, 1), (-5, 1), (-5, -1), (-1, -1)],
+    };
+    points.iter().map(|(x, y)| (cx + x, cy + y)).collect()
+}
+
+fn series_style(index: usize) -> SeriesStyle {
+    SeriesStyle {
+        color: SERIES_COLORS[index % SERIES_COLORS.len()],
+        marker: MARKER_SHAPES[(index / SERIES_COLORS.len()) % MARKER_SHAPES.len()],
+    }
+}
 
 pub fn generate_tradeoff_plot(
     results: &[BenchmarkResult],
     metric_key: &str,
     y_label: &str,
+    output_path: &Path,
+) -> Result<(), ReportError> {
+    generate_tradeoff_plot_titled(results, metric_key, y_label, None, output_path)
+}
+
+/// [`generate_tradeoff_plot`] with an optional title prefixed to the caption
+/// (`"<title>: Recall vs <y_label>"`).
+pub fn generate_tradeoff_plot_titled(
+    results: &[BenchmarkResult],
+    metric_key: &str,
+    y_label: &str,
+    title: Option<&str>,
     output_path: &Path,
 ) -> Result<(), ReportError> {
     let series = group_series(results, metric_key);
@@ -208,7 +265,10 @@ pub fn generate_tradeoff_plot(
     // Throughput spans orders of magnitude across a sweep, so it gets a log axis (as in
     // ann-benchmarks). Latency stays linear: server-side latency legitimately reports 0ms for
     // fast queries, which has no place on a log axis.
-    let caption = format!("Recall vs {y_label}");
+    let caption = match title {
+        Some(t) if !t.trim().is_empty() => format!("{}: Recall vs {y_label}", t.trim()),
+        _ => format!("Recall vs {y_label}"),
+    };
     if higher_is_better && y_min_positive.is_finite() {
         let (y_lo, y_hi) = (y_min_positive * 0.8, next_tick_at_or_above(y_max * 1.02));
         let y_range = (y_lo..y_hi).log_scale();
@@ -289,7 +349,7 @@ where
     let mut ordered: Vec<(&String, &Vec<(f64, f64)>)> = series.iter().collect();
     ordered.sort_by(|a, b| natural_cmp(a.0, b.0));
     for (i, (label, points)) in ordered.into_iter().enumerate() {
-        let color = SERIES_COLORS[i % SERIES_COLORS.len()];
+        let SeriesStyle { color, marker } = series_style(i);
         let frontier = pareto_frontier(points, higher_is_better);
 
         // The full sweep as a faint cloud, so dominated configurations stay visible.
@@ -301,10 +361,26 @@ where
             .draw_series(LineSeries::new(frontier.iter().copied(), color.stroke_width(2)))
             .map_err(plot_err)?
             .label(label.as_str())
-            .legend(move |(x, y)| PathElement::new(vec![(x, y), (x + 24, y)], color.stroke_width(2)));
-        chart
-            .draw_series(frontier.iter().map(|(x, y)| Circle::new((*x, *y), 5, color.filled())))
-            .map_err(plot_err)?;
+            .legend(move |(x, y)| {
+                // The line with the series' marker in its middle, as one element. Each marker
+                // is drawn as a small polygon so every shape has the same element type.
+                EmptyElement::at((x, y))
+                    + PathElement::new(vec![(0, 0), (24, 0)], color.stroke_width(2))
+                    + Polygon::new(legend_marker_outline(marker, 12, 0), color.filled())
+            });
+        let frontier_points = frontier.iter().map(|(x, y)| (*x, *y));
+        match marker {
+            MarkerShape::Circle => chart
+                .draw_series(frontier_points.map(|p| Circle::new(p, 5, color.filled())))
+                .map(|_| ()),
+            MarkerShape::Triangle => chart
+                .draw_series(frontier_points.map(|p| TriangleMarker::new(p, 6, color.filled())))
+                .map(|_| ()),
+            MarkerShape::Cross => chart
+                .draw_series(frontier_points.map(|p| Cross::new(p, 5, color.stroke_width(2))))
+                .map(|_| ()),
+        }
+        .map_err(plot_err)?;
     }
 
     if !series.is_empty() {
@@ -338,6 +414,26 @@ mod tests {
         r.add_metric("recall", recall);
         r.add_metric("throughput", throughput);
         r
+    }
+
+    #[test]
+    fn series_styles_stay_distinct_well_beyond_the_palette() {
+        // A quantization experiment plots about 17 variants on one overview chart; colors
+        // alone would repeat, so the marker shape changes each time the palette wraps.
+        let styles: Vec<_> = (0..40).map(series_style).collect();
+        let unique: std::collections::HashSet<_> = styles.iter().map(|s| (s.color.0, s.color.1, s.color.2, s.marker)).collect();
+        assert_eq!(unique.len(), 40);
+        assert!(SERIES_COLORS.len() >= 16);
+    }
+
+    #[test]
+    fn a_title_is_prefixed_to_the_chart_caption() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.svg");
+        let results = vec![result("qdrant", "ef=10", 0.9, 500.0)];
+        generate_tradeoff_plot_titled(&results, "throughput", "Throughput (qps)", Some("TurboQuant"), &path).unwrap();
+        let svg = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(svg.lines().filter(|l| l.trim() == "TurboQuant: Recall vs Throughput (qps)").count(), 1);
     }
 
     #[test]

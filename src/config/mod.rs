@@ -265,6 +265,11 @@ pub struct ReportConfig {
     pub run_id: Option<String>,
     #[serde(default)]
     pub engines: Vec<String>,
+    /// Only report these datasets (by their key in `datasets`); all of them when unset. Lets
+    /// one run produce several focused charts, one per report config.
+    pub datasets: Option<Vec<String>>,
+    /// Prefixed to each chart's caption, for example `"TurboQuant"`.
+    pub title: Option<String>,
     pub results_uri: Option<String>,
     #[serde(default = "default_output_directory")]
     pub output_directory: String,
@@ -279,6 +284,8 @@ impl Default for ReportConfig {
         Self {
             run_id: None,
             engines: Vec::new(),
+            datasets: None,
+            title: None,
             results_uri: None,
             output_directory: default_output_directory(),
             latency_metrics: None,

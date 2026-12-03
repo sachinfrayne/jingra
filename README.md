@@ -20,7 +20,7 @@ make build            # or: cargo build --release
 target/release/jingra --version
 ```
 
-The version is the `version` field in `Cargo.toml` (currently 0.3.0), shown by
+The version is the `version` field in `Cargo.toml` (currently 0.4.0), shown by
 `jingra --version` and in the startup banner. Changes between versions are listed in
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -50,6 +50,14 @@ build's Pareto frontier. See [benchmarks/glove-100-hnsw](benchmarks/glove-100-hn
 setup, caveats and how to reproduce it.
 
 ![Recall vs throughput](benchmarks/glove-100-hnsw/results/recall_vs_throughput.svg)
+
+## Which quantization suits your vectors?
+
+[benchmarks/quantization](benchmarks/quantization/) compares full precision with every Qdrant
+quantization method and compressed storage type on **your own** vectors and queries: drop your
+files into two folders, adjust one YAML file, and run one command. It computes the correct
+answers by brute force, sweeps the query settings, and writes Pareto charts and a summary
+table. It needs only Docker.
 
 ## Configuration
 

@@ -19,7 +19,7 @@ axis is logarithmic. Up and to the right is better. The latency view is
 |---|---|
 | Dataset | [`glove-100-angular`](http://ann-benchmarks.com/glove-100-angular.hdf5) from ann-benchmarks: 1,183,514 vectors, 100 dimensions, cosine |
 | Queries | The dataset's 10,000 test queries, scored as recall@10 against its precomputed exact neighbors |
-| Engine | Qdrant 1.18.0 (`engine-versions/.qdrant`), default settings apart from the HNSW parameters under test |
+| Engine | Qdrant 1.20.3 (`engine-versions/.qdrant`), default settings apart from the HNSW parameters under test |
 | Builds | `m` / `ef_construct` of 8/64, 16/100 (Qdrant's defaults), 32/200, 48/400 |
 | Query sweep | `hnsw_ef` in 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 384, 512, 768, 1024 |
 | Load | 4 concurrent clients, batches of 1000, waits for the optimizer to finish indexing before benchmarking |
@@ -30,23 +30,25 @@ axis is logarithmic. Up and to the right is better. The latency view is
 
 | Build (m / ef_construct) | Max recall@10 | QPS at max recall | Best QPS at recall >= 0.90 | Best QPS at recall >= 0.95 | Index time |
 |---|---|---|---|---|---|
-| 8 / 64 | 0.840 | 1685 | n/a | n/a | 1.3 min |
-| 16 / 100 | 0.946 | 1295 | 2777 | n/a | 2.7 min |
-| 32 / 200 | 0.986 | 881 | 3635 | 1783 | 5.2 min |
-| 48 / 400 | 0.996 | 592 | 3138 | 1837 | 13.3 min |
+| 8 / 64 | 0.842 | 1929 | n/a | n/a | 1.3 min |
+| 16 / 100 | 0.946 | 1348 | 2207 | n/a | 2.0 min |
+| 32 / 200 | 0.987 | 981 | 3603 | 2069 | 4.6 min |
+| 48 / 400 | 0.996 | 722 | 3882 | 2380 | 11.1 min |
 
 Index time is ingest plus waiting for the optimizer to finish, for 1.18M vectors.
 
 **What the data supports.** Larger graphs reach a higher recall ceiling (0.84, 0.95, 0.99, 1.00)
 at the cost of longer indexing and more memory, and only the 48/400 build gets past 0.99. At
-low recall the smaller graphs are faster (the 16/100 build leads below about 0.65). The 8/64
-build is the slowest at every recall of 0.75 and above, where it can reach them at all.
+recall 0.90, the default 16/100 build was slower than both larger builds in all three runs of
+this sweep (this run: 2,207 against 3,603 and 3,882 QPS), and it cannot reach 0.95. The 8/64
+build is the slowest at every recall of 0.7 and above, and cannot get past 0.84.
 
-**What it does not support.** Between about 0.7 and 0.97 the 16/100, 32/200 and 48/400 builds
-are close, and their order is not a finding. This sweep was run twice with the same
-configuration: at recall 0.90 the 48/400 build was 12% faster than 32/200 in the first run
-(3690 vs 3282 QPS) and 14% slower in this one (3138 vs 3635). Treat differences of around 15%
-between neighbouring builds as noise. A bigger graph buys recall at the high end, not speed.
+**What it does not support.** The order of the 32/200 and 48/400 builds is not a finding: their
+lines lie on top of each other from about 0.85 upward. At recall 0.90, 48/400 was 12% faster
+than 32/200 in the first run, 14% slower in the second (both on Qdrant 1.18.0) and 8% faster in
+this run on 1.20.3. Below about 0.7 the order of the 16/100, 32/200 and 48/400 builds changed
+between runs, so it is not a finding either. Treat differences of around 15% between
+neighboring builds as noise. A bigger graph buys recall at the high end, not speed.
 
 ## Caveats, read before quoting a number
 
@@ -59,7 +61,7 @@ between neighbouring builds as noise. A bigger graph buys recall at the high end
   measurements sit below the frontier and why close builds cannot be ranked.
 - **The highest throughput may still be client-limited.** The client and Qdrant share the same
   four CPUs, and the benchmark client uses four concurrent workers over one gRPC connection.
-  The highest values (about 17,000 QPS at low recall) were not checked against a faster client,
+  The highest values (about 16,000 QPS at low recall) were not checked against a faster client,
   so read them as a floor on what Qdrant can serve here, not a measurement of it.
 - Recall is recall@10 against exact neighbors, not an ann-benchmarks run, so do not place these
   numbers beside ann-benchmarks charts without noting that the client, concurrency and hardware

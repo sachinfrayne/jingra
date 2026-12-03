@@ -43,3 +43,5 @@ REVIEW*.md
 
 # Benchmark working directories (downloaded datasets, results)
 benchmarks/*/work/
+
+.pytest_cache/

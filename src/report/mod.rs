@@ -10,7 +10,7 @@ mod plot;
 mod reader;
 
 pub use csv_export::export_csv;
-pub use plot::generate_tradeoff_plot;
+pub use plot::{generate_tradeoff_plot, generate_tradeoff_plot_titled};
 pub use reader::read_results;
 
 use crate::config::{self, JingraConfig};
@@ -44,6 +44,12 @@ pub async fn run_report(config: &JingraConfig) -> Result<(), ReportError> {
     let results: Vec<BenchmarkResult> = all_results
         .into_iter()
         .filter(|r| report_config.engines.iter().any(|e| e == &r.engine))
+        .filter(|r| {
+            report_config
+                .datasets
+                .as_ref()
+                .is_none_or(|wanted| wanted.iter().any(|d| d == &r.dataset_name))
+        })
         .collect();
 
     if results.is_empty() {
@@ -61,12 +67,13 @@ pub async fn run_report(config: &JingraConfig) -> Result<(), ReportError> {
 
     if report_config.generate_plots {
         let qps_path = std::path::Path::new(&report_config.output_directory).join("recall_vs_throughput.svg");
-        generate_tradeoff_plot(&results, "throughput", "Throughput (qps)", &qps_path)?;
+        let title = report_config.title.as_deref();
+        generate_tradeoff_plot_titled(&results, "throughput", "Throughput (qps)", title, &qps_path)?;
         tracing::info!("Wrote plot to {}", qps_path.display());
 
         for metric in report_config.latency_metrics_or_default() {
             let path = std::path::Path::new(&report_config.output_directory).join(format!("recall_vs_{metric}.svg"));
-            generate_tradeoff_plot(&results, &metric, &format!("{metric} (ms)"), &path)?;
+            generate_tradeoff_plot_titled(&results, &metric, &format!("{metric} (ms)"), title, &path)?;
             tracing::info!("Wrote plot to {}", path.display());
         }
     }
@@ -124,6 +131,43 @@ mod tests {
         assert!(!csv.contains("elasticsearch"));
         assert!(output_dir.path().join("recall_vs_throughput.svg").exists());
         assert!(output_dir.path().join("recall_vs_server_latency_median.svg").exists());
+    }
+
+    #[tokio::test]
+    async fn run_report_can_be_limited_to_some_datasets() {
+        // One run, several charts: an experiment writes one report per family of variants.
+        let results_dir = tempfile::tempdir().unwrap();
+        let output_dir = tempfile::tempdir().unwrap();
+        let results_uri = format!("file://{}", results_dir.path().display());
+        let (store, prefix) = object_store::parse_url(&url::Url::parse(&results_uri).unwrap()).unwrap();
+        let sink = ObjectStoreResultsSink::from_store(store, prefix, "run-3", false);
+        for dataset in ["turbo-4bit", "turbo-1bit", "binary-1bit"] {
+            let mut r = BenchmarkResult::new("run-3", "qdrant", "1.20.3", "vector", dataset, "hnsw_ef=32", HashMap::new());
+            r.add_metric("recall", 0.9);
+            r.add_metric("throughput", 500.0);
+            sink.write_result(&r).await.unwrap();
+        }
+        let config = JingraConfig {
+            report: Some(ReportConfig {
+                run_id: Some("run-3".to_string()),
+                engines: vec!["qdrant".to_string()],
+                datasets: Some(vec!["turbo-4bit".to_string(), "turbo-1bit".to_string()]),
+                title: Some("TurboQuant".to_string()),
+                results_uri: Some(results_uri),
+                output_directory: output_dir.path().to_str().unwrap().to_string(),
+                generate_plots: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        run_report(&config).await.unwrap();
+
+        let csv = std::fs::read_to_string(output_dir.path().join("comparison.csv")).unwrap();
+        assert_eq!(csv.lines().count(), 3, "header plus the two turbo results:\n{csv}");
+        assert!(!csv.contains("binary-1bit"));
+        let svg = std::fs::read_to_string(output_dir.path().join("recall_vs_throughput.svg")).unwrap();
+        assert!(svg.contains("TurboQuant: Recall vs"), "the title should reach the chart");
     }
 
     #[tokio::test]
