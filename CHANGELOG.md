@@ -4,6 +4,15 @@ All notable changes to jingra are listed here. The project follows
 [semantic versioning](https://semver.org/). While the major version is 0, the command line and
 configuration format may still change between minor versions.
 
+## 0.4.2 - 2026-12-04
+
+### Changed
+
+- The quantization report (`benchmarks/quantization/results/report.html`) is regenerated with the
+  responsive layout: the chart fills its container, redraws when the layout changes, and the
+  summary table scrolls on narrow screens. The numbers are unchanged. The jingra binary is
+  unchanged apart from the version number.
+
 ## 0.4.1 - 2026-12-04
 
 ### Changed
