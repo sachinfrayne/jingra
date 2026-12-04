@@ -15,9 +15,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from common import ConfigError, load_config
-from generate_configs import write_all
+from generate_configs import count_settings, write_all
 from golden import GoldenError, resolve_golden
-from read_vectors import VectorInputError, read_folder
+from read_vectors import VectorInputError, check_folder_contents, read_folder
 
 
 def _write_vectors(path, columns):
@@ -30,6 +30,8 @@ def prepare(experiment_dir, work_dir, quick):
           + (" (quick preset)" if quick else ""))
 
     d, q = cfg["data"], cfg["queries"]
+    check_folder_contents(experiment_dir / d["folder"], d["folder"])
+    check_folder_contents(experiment_dir / q["folder"], q["folder"])
     data_ids, data = read_folder(experiment_dir / d["folder"], d["id_field"], d["vector_field"], "data")
     query_ids, queries = read_folder(experiment_dir / q["folder"], q["id_field"], q["vector_field"], "queries")
     if data.shape[1] != queries.shape[1]:
@@ -37,6 +39,12 @@ def prepare(experiment_dir, work_dir, quick):
             f"data vectors have {data.shape[1]} dimensions but query vectors have {queries.shape[1]}"
         )
     print(f"Read {len(data_ids):,} data vectors and {len(query_ids):,} queries of {data.shape[1]} dimensions.")
+    settings = count_settings(cfg)
+    print(
+        f"This run measures {settings:,} settings ({len(cfg['variants'])} variants), "
+        f"{cfg['rounds']['warmup']} warmup and {cfg['rounds']['measured']} measured pass(es) each. "
+        "Larger inputs take longer; README.md explains how."
+    )
 
     golden = resolve_golden(
         experiment_dir / cfg["golden"]["folder"], data_ids, data, query_ids, queries, cfg["distance"], cfg["top_k"]

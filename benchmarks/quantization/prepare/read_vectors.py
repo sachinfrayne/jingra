@@ -55,6 +55,23 @@ def read_folder(folder, id_field, vector_field, what):
     return all_ids, vectors
 
 
+EXAMPLE_FILE = "example.parquet"
+
+
+def check_folder_contents(folder, what):
+    """Refuses a folder that holds the shipped example next to the user's own files: the example
+    rows would be read as if they were the user's data."""
+    names = [
+        f.name for f in Path(folder).iterdir()
+        if f.is_file() and f.suffix.lower() in SUFFIXES and not f.name.startswith(".")
+    ]
+    if EXAMPLE_FILE in names and len(names) > 1:
+        raise VectorInputError(
+            f"{what}/ contains {EXAMPLE_FILE} next to your own files; delete {EXAMPLE_FILE} "
+            f"(the example rows would be mixed into your data)"
+        )
+
+
 def _read_parquet(path, id_field, vector_field):
     names = pq.read_schema(path).names
     if vector_field not in names:

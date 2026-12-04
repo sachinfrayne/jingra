@@ -115,3 +115,49 @@ def test_user_golden_referencing_unknown_ids_or_missing_queries_is_an_error(tmp_
         f.write(json.dumps({"query_id": "q-0", "neighbors": ["nope"]}) + "\n")
     with pytest.raises(GoldenError, match="unknown|missing"):
         resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+
+
+def write_labels(folder, name, rows):
+    with open(folder / name, "w") as f:
+        for query_id, neighbors in rows:
+            f.write(json.dumps({"query_id": query_id, "neighbors": neighbors}) + "\n")
+
+
+def test_our_pair_with_a_stale_fingerprint_is_recomputed_when_it_is_all_there_is(tmp_path):
+    data_ids, data, query_ids, queries = make_inputs()
+    resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+    again = resolve_golden(tmp_path, data_ids, data, query_ids, queries, "dot", 5)
+    assert again.source == "computed"
+
+
+def test_user_labels_are_not_ignored_next_to_a_stale_shipped_pair(tmp_path):
+    # The bug: a shipped golden.jsonl + fingerprint.json next to the user's labels.jsonl made the
+    # run recompute and silently ignore the user's labels.
+    data_ids, data, query_ids, queries = make_inputs()
+    resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+    write_labels(tmp_path, "labels.jsonl", [(q, ["doc-1"]) for q in query_ids])
+    with pytest.raises(GoldenError, match="delete golden/golden.jsonl and golden/fingerprint.json"):
+        resolve_golden(tmp_path, data_ids, data, query_ids, queries, "dot", 5)
+
+
+def test_a_user_file_named_golden_jsonl_is_never_overwritten(tmp_path):
+    data_ids, data, query_ids, queries = make_inputs()
+    write_labels(tmp_path, "golden.jsonl", [(q, ["doc-1"]) for q in query_ids])
+    with pytest.raises(GoldenError, match="delete golden/golden.jsonl"):
+        resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+    assert json.loads((tmp_path / "golden.jsonl").read_text().splitlines()[0])["neighbors"] == ["doc-1"]
+
+
+def test_reused_pair_ignores_other_jsonl_files_in_the_folder(tmp_path):
+    data_ids, data, query_ids, queries = make_inputs()
+    resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+    write_labels(tmp_path, "notes.jsonl", [(q, ["doc-9"]) for q in query_ids])
+    with pytest.raises(GoldenError, match="delete golden/golden.jsonl"):
+        resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+
+
+def test_user_labels_alone_are_used_without_error_for_the_mixed_state_check(tmp_path):
+    data_ids, data, query_ids, queries = make_inputs()
+    write_labels(tmp_path, "labels.jsonl", [(q, ["doc-1", "doc-2"]) for q in query_ids])
+    golden = resolve_golden(tmp_path, data_ids, data, query_ids, queries, "cosine", 5)
+    assert golden.source == "user"
