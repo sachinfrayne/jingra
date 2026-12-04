@@ -4,6 +4,17 @@ All notable changes to jingra are listed here. The project follows
 [semantic versioning](https://semver.org/). While the major version is 0, the command line and
 configuration format may still change between minor versions.
 
+## 0.4.1 - 2026-12-04
+
+### Changed
+
+- `benchmarks/quantization` refuses inputs that would give a wrong result without warning: the
+  shipped example next to your own files, and golden folders that mix the benchmark's answers
+  with your labels. Your data can live outside the clone with `DATA_DIR`, `QUERIES_DIR` and
+  `GOLDEN_DIR`. The run prints the number of settings before the sweep starts.
+- The quantization report's chart resizes with its container, the stacked layout uses the full
+  width, and the summary table scrolls on narrow screens.
+
 ## 0.4.0 - 2026-12-02
 
 ### Added
