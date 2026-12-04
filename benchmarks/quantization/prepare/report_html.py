@@ -139,13 +139,14 @@ PAGE = r"""<!doctype html>
   .group-head .only { margin-left: auto; font-weight: 400; }
   .variant { display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 18px; cursor: pointer; }
   .swatch { width: 14px; height: 4px; border-radius: 2px; flex: none; }
-  #chart-wrap { flex: 1; min-width: 0; position: relative; }
+  #chart-wrap { flex: 1; width: 100%; min-width: 0; position: relative; }
   svg { display: block; width: 100%; height: 560px; }
   .axis-label { font-size: 13px; fill: var(--text); }
   .tick { font-size: 12px; fill: var(--muted); }
   #tooltip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #bbb; border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; white-space: nowrap; }
   #tooltip b { font-size: 13px; }
   section { padding: 0 24px 32px; }
+  .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
   th { background: var(--panel); font-weight: 600; }
@@ -184,7 +185,7 @@ PAGE = r"""<!doctype html>
 <section>
   <h2>Summary</h2>
   <p class="note" id="summary-note"></p>
-  <table id="summary"></table>
+  <div class="table-wrap"><table id="summary"></table></div>
   <p class="note">Memory figures are estimates from each method's bits per dimension, for vector storage only. With quantization, Qdrant also keeps the original vectors, by default cached from disk; the quantized copy is the part that has to stay in RAM. Results come from one run on one machine, so treat close numbers as equal.</p>
 </section>
 <script type="application/json" id="report-data">__REPORT_DATA__</script>
@@ -322,7 +323,11 @@ PAGE = r"""<!doctype html>
     // A redraw replaces the dot under the mouse, so its "mouse left" event never fires.
     document.getElementById("tooltip").style.display = "none";
     var metric = METRICS[state.metric];
-    var W = svg.clientWidth || 900, H = 560;
+    // Width comes from the container, which is what the page lays out, not from the SVG. The
+    // viewBox keeps the drawing in proportion if the container changes before the next redraw.
+    var W = document.getElementById("chart-wrap").clientWidth || 900, H = 560;
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    lastDrawnWidth = W;
     var m = { l: 78, r: 18, t: 16, b: 52 };
     var visible = DATA.variants.filter(function (v) { return !state.hidden[v.name]; });
     var inRange = function (p) { return p.recall >= state.minRecall; };
@@ -474,7 +479,20 @@ PAGE = r"""<!doctype html>
     DATA.variants.forEach(function (v) { state.hidden[v.name] = true; });
     refresh();
   });
-  window.addEventListener("resize", draw);
+  // Redraw whenever the chart's container changes width: a window resize, or the page switching
+  // between the side-by-side and stacked layouts. Redraws only when the width actually changed.
+  var lastDrawnWidth = -1;
+  var wrap = document.getElementById("chart-wrap");
+  function onContainerResize(width) {
+    if (Math.abs(width - lastDrawnWidth) >= 1) draw();
+  }
+  if (window.ResizeObserver) {
+    new ResizeObserver(function (entries) {
+      onContainerResize(entries[entries.length - 1].contentRect.width);
+    }).observe(wrap);
+  } else {
+    window.addEventListener("resize", function () { onContainerResize(wrap.clientWidth); });
+  }
 
   buildSummary();
   refresh();

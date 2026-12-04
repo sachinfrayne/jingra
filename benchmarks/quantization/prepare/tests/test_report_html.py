@@ -99,3 +99,39 @@ def test_rendered_page_is_self_contained():
     html = render_html(build_report_data([row("float32", 1.0, 400, 5.0, "hnsw_ef=64_size=10")], META, COUNTS))
     assert "<script src" not in html and "<link" not in html
     assert not re.search(r"https?://", html.split('<script type="application/json"')[0]), "no external resources"
+
+
+def test_chart_redraws_when_its_container_changes_size_not_only_the_window():
+    # The chart used to be drawn once at the SVG's width and redrawn only on window resize, so
+    # switching between the side-by-side and stacked layouts left it at the wrong width.
+    html = render_html(build_report_data([row("float32", 1.0, 400, 5.0, "hnsw_ef=64_size=10")], META, COUNTS))
+    script = html.split('<script>', 1)[1]
+    assert "new ResizeObserver" in script
+    assert 'var wrap = document.getElementById("chart-wrap")' in script
+    assert ".observe(wrap)" in script
+    assert "viewBox" in script, "the chart must scale with its container"
+
+
+def test_chart_width_is_taken_from_its_container():
+    html = render_html(build_report_data([row("float32", 1.0, 400, 5.0, "hnsw_ef=64_size=10")], META, COUNTS))
+    script = html.split('<script>', 1)[1]
+    assert 'document.getElementById("chart-wrap").clientWidth' in script
+    assert "svg.clientWidth" not in script
+
+
+def test_stacked_layout_gives_the_chart_the_full_width():
+    # In the stacked (narrow) layout the page is a column with align-items: flex-start, which
+    # shrinks the chart container to its content: the chart stayed 327px wide at 800px.
+    html = render_html(build_report_data([row("float32", 1.0, 400, 5.0, "hnsw_ef=64_size=10")], META, COUNTS))
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    chart_rule = css.split("#chart-wrap {", 1)[1].split("}", 1)[0]
+    assert "width: 100%" in chart_rule
+
+
+def test_wide_summary_table_scrolls_inside_its_own_box_on_narrow_screens():
+    # The eight-column summary table is wider than a phone screen; it must scroll within its box
+    # rather than make the whole page scroll sideways.
+    html = render_html(build_report_data([row("float32", 1.0, 400, 5.0, "hnsw_ef=64_size=10")], META, COUNTS))
+    assert '<div class="table-wrap"><table id="summary">' in html
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert ".table-wrap {" in css and "overflow-x: auto" in css
