@@ -5,14 +5,26 @@ type, on **your own vectors and queries**, and get Pareto charts of recall again
 runs locally in Docker; the only thing you need is Docker.
 
 Unlike the fixed [GloVe benchmark](../glove-100-hnsw/), this one is meant to be run on your own
-data: replace the example files with yours. It is a tuning aid for Qdrant, not a comparison
-with other databases.
+data. The folders ship with a small example. Replace it with your data, as described below. It is
+a tuning aid for Qdrant, not a comparison with other databases.
+
+## Before you start
+
+- **Delete the example files** `data/example.parquet` and `queries/example.parquet` before you
+  add your own. The run reads every vector file in a folder, so the example rows would be mixed
+  into your data. The run refuses to start if the example sits next to your files.
+- **Delete `golden/golden.jsonl` and `golden/fingerprint.json`** before you add your own
+  relevance labels. Those two files are the benchmark's own answers for the example.
+- **Check the dimensions.** Query vectors must have the same number of dimensions as the data
+  vectors. The run stops with both numbers if they differ.
 
 ## Run it in three steps
 
-1. **Put your files in the folders.** Vectors you search over go in [`data/`](data/), query
-   vectors in [`queries/`](queries/). Parquet, JSON Lines and NumPy `.npy` all work. The
-   folders already contain a small example, so you can also skip this step to try it first.
+1. **Put your files in the folders.** Delete the example files (see above), then copy your
+   vectors into [`data/`](data/) and your query vectors into [`queries/`](queries/). Parquet,
+   JSON Lines and NumPy `.npy` all work, with any id format. To keep your files outside the
+   clone, see [Your files outside the clone](#your-files-outside-the-clone) below. To try the
+   example first, skip this step.
 2. **Check [`experiment.yaml`](experiment.yaml).** Set `distance` to what your embedding model
    uses, and the field names if yours are not `id` and `vector`. Everything else has sensible
    defaults; every setting is explained in the file.
@@ -26,6 +38,40 @@ with other databases.
 
    The first run also builds two Docker images (jingra, compiled from source, and a small
    Python image), which adds a few minutes. Later runs reuse them.
+
+Before the sweep starts, the run prints how many settings it will measure, so you can see the
+size of the job before it begins.
+
+### Your files outside the clone
+
+Set one or more of these before `run.sh`. Each points at a folder you already have. The run
+reads your files from there and writes everything it produces into `work/`:
+
+```bash
+DATA_DIR=/path/to/vectors QUERIES_DIR=/path/to/queries GOLDEN_DIR=/path/to/labels \
+  benchmarks/quantization/run.sh quick
+```
+
+`GOLDEN_DIR` must be writable, because computed answers are saved there. The same delete rules
+apply to that folder.
+
+### How long it takes
+
+Three things grow with your data:
+
+- **Golden answers** (computed only if you have no labels): brute force compares every query
+  with every vector, so the time grows with vectors times queries.
+- **Loading** runs once per variant (16 in the example), and each time it writes every vector,
+  so it grows with the number of vectors, times the number of variants.
+- **Benchmark** runs every measured setting, with each query repeated for each measured pass,
+  so it grows with queries times settings times passes.
+
+For scale, the shipped example (5,000 vectors, 200 queries, 245 settings, 16 variants) took about
+3.5 minutes for the full run, after the Docker images were built, on one laptop. Measure the
+quick run first, then multiply: a dataset with ten times the vectors takes roughly ten times as
+long to load. Expect more, not less, on your own machine when other work is running. A dataset
+much larger than the example is better run on a machine close to the Qdrant cluster; see the
+caveats below.
 
 When the run finishes, it prints the summary table in the terminal. Everything is saved in
 `benchmarks/quantization/work/report/`. Start with the interactive report, which opens in any
@@ -51,7 +97,8 @@ produces without running anything, open the saved example results in [`results/`
 
 You don't need correct answers to start. The run finds the exact top results for every query
 by brute force and saves them in [`golden/`](golden/). If you have your own correct answers,
-such as human relevance labels, put them there instead (see `golden/README.md`).
+such as human relevance labels, delete the two benchmark files in `golden/` and put your labels
+there instead (see `golden/README.md`).
 
 ## What you get
 
@@ -162,6 +209,11 @@ how the experiment works. Your own, larger data is what tells you which variant 
 
 ## Troubleshooting
 
+- *"contains example.parquet next to your own files".* Delete `example.parquet` from that folder
+  (see Before you start). Your rows would otherwise be mixed with the example's.
+- *"golden/ holds both your labels and the benchmark's own answers", or "golden/golden.jsonl is
+  the name the benchmark writes its own answers to".* Delete the two benchmark files named in the
+  message, or rename your labels file, then run again.
 - *"No vector files", "dimension" or "duplicate id" errors.* The message names the file and
   the problem; fix the file and run again.
 - *The sanity check fails.* The answers in `golden/` don't match the data. Delete

@@ -6,8 +6,22 @@
 #   benchmarks/quantization/run.sh test     the prepare step's unit tests
 #
 # Results land in benchmarks/quantization/work/report (summary.md, charts, CSV).
+# Your own folders can live anywhere: DATA_DIR, QUERIES_DIR and GOLDEN_DIR override the defaults.
 # Set COMPOSE="docker-compose" if you only have the standalone Compose binary.
 set -euo pipefail
+
+# Your own folders may live outside the clone. Resolve them to absolute paths before moving into
+# this directory, so a relative path means what it says where you typed it.
+for var in DATA_DIR QUERIES_DIR GOLDEN_DIR; do
+  value="${!var:-}"
+  if [ -n "$value" ]; then
+    if [ ! -d "$value" ]; then
+      echo "error: $var=$value is not a folder" >&2
+      exit 2
+    fi
+    export "$var=$(cd "$value" && pwd)"
+  fi
+done
 
 cd "$(dirname "$0")"
 COMPOSE="${COMPOSE:-docker compose}"

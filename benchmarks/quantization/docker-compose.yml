@@ -18,6 +18,11 @@ services:
       QUICK:
     volumes:
       - ./:/experiment
+      # Your own folders, if you keep them outside the clone (see README.md). Defaults to the
+      # folders next to this file.
+      - ${DATA_DIR:-./data}:/experiment/data
+      - ${QUERIES_DIR:-./queries}:/experiment/queries
+      - ${GOLDEN_DIR:-./golden}:/experiment/golden
       - ./work:/work
 
   bench:

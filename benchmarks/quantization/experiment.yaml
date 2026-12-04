@@ -1,8 +1,11 @@
-# Quantization experiment: the one file to edit.
+# Quantization benchmark: the one file to edit. Values here are read by the run; comments are
+# for you.
 #
-# Put your vectors in data/, your query vectors in queries/, run ./run.sh, and read the charts
-# in work/report/. Golden (correct) answers are computed by brute force into golden/ unless
-# you put your own there. See README.md for file formats.
+# Before you start, delete the example files (data/example.parquet and queries/example.parquet)
+# and, for your own labels, golden/golden.jsonl and golden/fingerprint.json. Then copy your
+# vectors into data/ and your query vectors into queries/, run benchmarks/quantization/run.sh,
+# and read the results in work/report/. See README.md for the file formats, for keeping your
+# files outside the clone (DATA_DIR, QUERIES_DIR, GOLDEN_DIR), and for how long a run takes.
 
 # Qdrant version to test. 1.20 or newer is needed for TurboQuant 8-bit and the turbo8 and
 # turbo16 datatypes.
@@ -16,8 +19,11 @@ top_k: 10
 
 # Where your files are, relative to this file, and which fields hold the id and the vector.
 # .npy files carry no ids; their rows are numbered instead.
+# Folders are relative to this file. Each folder must hold only your own files, or the shipped
+# example alone (see the note above). The field names must match your files.
 data:    { folder: data,    id_field: id, vector_field: vector }
 queries: { folder: queries, id_field: id, vector_field: vector }
+# Correct answers: computed by brute force when this folder has none, or your own labels.
 golden:  { folder: golden }
 
 # HNSW graph settings, the same for every variant (16 and 100 are Qdrant's defaults).

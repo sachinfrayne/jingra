@@ -7,6 +7,11 @@ computed for different data, queries, distance or `top_k`, the run computes them
 force (exact search over every vector) and writes them here as `golden.jsonl`, with
 `fingerprint.json` recording what they were computed from.
 
+The folder must hold one of three things: nothing; the benchmark's own pair
+(`golden.jsonl` and `fingerprint.json`), which is reused while your data is unchanged; or only
+your label files. A mix of these stops the run with a message. Before you add your own labels,
+delete `golden.jsonl` and `fingerprint.json`.
+
 To measure against **your own** correct answers instead (for example human relevance labels),
 put a `.jsonl` file here with one line per query and no `fingerprint.json`:
 

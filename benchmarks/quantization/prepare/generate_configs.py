@@ -56,6 +56,11 @@ def param_grid(variant, cfg):
     return grid
 
 
+def count_settings(cfg):
+    """How many measured settings a run sweeps, across all variants."""
+    return sum(len(param_grid(v, cfg)) for v in cfg["variants"])
+
+
 def schema_for(variant, dims, distance, hnsw):
     vectors = {"size": dims, "distance": DISTANCES[distance]}
     if "datatype" in variant:

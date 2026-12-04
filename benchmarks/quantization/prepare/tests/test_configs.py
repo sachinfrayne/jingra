@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from common import ConfigError, load_config
-from generate_configs import param_grid, schema_for, write_all
+from generate_configs import count_settings, param_grid, schema_for, write_all
 
 # In the repository the file sits two levels up; in the prepare container it is mounted at
 # /experiment.
@@ -140,3 +140,11 @@ def test_without_a_plain_variant_the_sanity_check_loads_its_own_collection(tmp_p
     write_all(cfg, dims=4, work=tmp_path / "work")
     steps = [s for s in (tmp_path / "work/steps.txt").read_text().split("\n") if s]
     assert steps[:2] == ["load configs/float32-exact.yaml", "check configs/float32-exact.yaml"]
+
+
+def test_count_settings_is_the_sum_of_every_variants_grid(tmp_path):
+    cfg = load_config(write_yaml(tmp_path, minimal()))
+    expected = sum(len(param_grid(v, cfg)) for v in cfg["variants"])
+    # float32 and float16 (a storage type, no quantization) sweep only hnsw_ef: 2 each.
+    # scalar sweeps hnsw_ef x (rescore on with 2 oversampling values, rescore off): 3 per hnsw_ef.
+    assert count_settings(cfg) == expected == 2 + 6 + 2

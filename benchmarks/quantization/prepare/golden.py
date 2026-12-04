@@ -81,45 +81,75 @@ def fingerprint(data_ids, data, query_ids, queries, distance, top_k):
     return h.hexdigest()
 
 
-def _read_user_golden(folder):
+def _read_user_golden(folder, names):
     answers = {}
-    for f in sorted(folder.iterdir()):
-        if f.suffix.lower() not in {".jsonl", ".ndjson"} or f.name == FINGERPRINT_FILE:
-            continue
-        with open(f) as fh:
+    for name in names:
+        with open(Path(folder) / name) as fh:
             for n, line in enumerate(fh, start=1):
                 if not line.strip():
                     continue
                 record = json.loads(line)
                 if "query_id" not in record or "neighbors" not in record:
-                    raise GoldenError(f"{f.name} line {n}: needs 'query_id' and 'neighbors'")
+                    raise GoldenError(f"{name} line {n}: needs 'query_id' and 'neighbors'")
                 answers[str(record["query_id"])] = [str(x) for x in record["neighbors"]]
     return answers
 
 
+MIXED_MESSAGE = (
+    "golden/ holds both your labels and the benchmark's own answers; "
+    "delete golden/golden.jsonl and golden/fingerprint.json to use your labels"
+)
+RESERVED_MESSAGE = (
+    "golden/golden.jsonl is the name the benchmark writes its own answers to: rename your labels "
+    "file (for example to labels.jsonl), or delete golden/golden.jsonl and golden/fingerprint.json "
+    "if you no longer need them"
+)
+
+
 def resolve_golden(folder, data_ids, data, query_ids, queries, distance, top_k):
+    """Settles the golden answers for one run. The folder must be in exactly one state:
+
+    - empty: the answers are computed and saved with a fingerprint;
+    - only the benchmark's own pair (golden.jsonl and fingerprint.json): reused while the inputs
+      match, recomputed when they changed;
+    - only your label files (*.jsonl): used as they are and never written to.
+
+    Anything else stops with a message, so a file is never overwritten and labels are never
+    silently ignored.
+    """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     fp_path = folder / FINGERPRINT_FILE
+    golden_path = folder / GOLDEN_FILE
     expected = fingerprint(data_ids, data, query_ids, queries, distance, top_k)
-    has_answers = any(f.suffix.lower() in {".jsonl", ".ndjson"} for f in folder.iterdir())
+    jsonl = sorted(
+        f.name for f in folder.iterdir() if f.is_file() and f.suffix.lower() in {".jsonl", ".ndjson"}
+    )
+    user_files = [name for name in jsonl if name != GOLDEN_FILE]
 
-    if fp_path.exists():
+    if golden_path.exists() and not fp_path.exists():
+        raise GoldenError(RESERVED_MESSAGE)
+    ours = golden_path.exists() and fp_path.exists()
+
+    if user_files:
+        if ours or fp_path.exists():
+            raise GoldenError(MIXED_MESSAGE)
+        answers = _read_user_golden(folder, user_files)
+        _check_user_answers(answers, data_ids, query_ids, top_k)
+        print(f"Using your own golden answers from {folder} (not recomputed, never overwritten).")
+        return Golden([answers[q] for q in query_ids], "user")
+
+    if ours:
         recorded = json.loads(fp_path.read_text()).get("sha256")
-        if recorded == expected and (folder / GOLDEN_FILE).exists():
-            answers = _read_user_golden(folder)
+        if recorded == expected:
+            answers = _read_user_golden(folder, [GOLDEN_FILE])
             return Golden([answers[q] for q in query_ids], "reused")
         print("Golden answers are out of date (data, queries, distance or top_k changed): recomputing.")
-    elif has_answers:
-        answers = _read_user_golden(folder)
-        _check_user_answers(answers, data_ids, query_ids, top_k)
-        print(f"Using your own golden answers from {folder} (no fingerprint, so they are not recomputed).")
-        return Golden([answers[q] for q in query_ids], "user")
 
     print(f"Computing exact top-{top_k} answers by brute force ({len(query_ids)} queries x {len(data_ids)} vectors)...")
     idx, scores = brute_force_topk(data, queries, distance, top_k)
     neighbors = [[data_ids[i] for i in row] for row in idx]
-    with open(folder / GOLDEN_FILE, "w") as f:
+    with open(golden_path, "w") as f:
         for qid, ns, ss in zip(query_ids, neighbors, scores):
             f.write(json.dumps({"query_id": qid, "neighbors": ns, "scores": [round(float(s), 6) for s in ss]}) + "\n")
     fp_path.write_text(
