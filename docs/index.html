@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jingra benchmarks</title>
+<meta name="description" content="Benchmark results from jingra, a benchmarking tool for vector search engines, starting with Qdrant.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
+<style>
+  :root { --text: #1a1a1a; --muted: #5c5c5c; --line: #e4e4e4; --panel: #f6f6f6; --accent: #1f4fd1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #fff; }
+  header, main, footer { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 32px; }
+  h1 { font-size: 32px; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 40px 0 8px; border-top: 1px solid var(--line); padding-top: 24px; }
+  h3 { font-size: 17px; margin: 24px 0 6px; }
+  p, li { max-width: 72ch; }
+  .lede { font-size: 18px; color: var(--muted); }
+  a { color: var(--accent); }
+  nav a { margin-right: 16px; }
+  figure { margin: 16px 0; }
+  figure img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; display: block; overflow-x: auto; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { background: var(--panel); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { background: var(--panel); border-radius: 6px; padding: 12px 16px; color: var(--muted); font-size: 14px; }
+  iframe { width: 100%; height: 760px; border: 1px solid var(--line); border-radius: 6px; }
+  footer { padding: 24px 16px 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); margin-top: 48px; }
+  @media (max-width: 600px) { h1 { font-size: 26px; } iframe { height: 620px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>jingra benchmarks</h1>
+  <p class="lede">jingra is a benchmarking tool for vector search engines, starting with Qdrant. These pages
+  show the results from two benchmarks you can rerun yourself.</p>
+  <nav>
+    <a href="https://github.com/sachinfrayne/jingra">Source code</a>
+    <a href="https://github.com/sachinfrayne/jingra/releases">Releases</a>
+    <a href="https://github.com/sachinfrayne/jingra/tree/main/benchmarks">Benchmark folder</a>
+  </nav>
+</header>
+
+<main>
+  <h2 id="quantization">Quantization on your own data</h2>
+  <p>Which quantization method fits your vectors depends on your embeddings and queries. This benchmark
+  runs every Qdrant quantization method and compressed storage type on your own vectors, then shows
+  recall against speed. It needs only Docker.</p>
+  <p>The interactive report below lets you switch variant families on and off, change the metric,
+  zoom into the high-recall end, and hover any point for its settings. You can also
+  <a href="benchmarks/quantization/report.html">open it full screen</a>.</p>
+  <iframe src="benchmarks/quantization/report.html" title="Interactive quantization report" loading="lazy"></iframe>
+  <p><a href="benchmarks/quantization/summary.md">Summary table</a>
+  &middot; <a href="benchmarks/quantization/results.csv">All measurements (CSV)</a>
+  &middot; <a href="https://github.com/sachinfrayne/jingra/tree/main/benchmarks/quantization">Run it yourself</a></p>
+  <p class="note">The example uses 5,000 vectors. It shows how the benchmark works, not which method to
+  choose: test with your own data. Speeds come from one run on one laptop, so treat close numbers as
+  equal.</p>
+
+  <h2 id="glove">HNSW parameter sweep on GloVe-100</h2>
+  <p>A recall against throughput sweep of Qdrant's HNSW build parameters (<code>m</code> and
+  <code>ef_construct</code>) and the query-time <code>hnsw_ef</code>, on 1,183,514 GloVe-100 vectors
+  with 10,000 queries.</p>
+  <figure>
+    <img src="benchmarks/glove-100-hnsw/recall_vs_qps.svg" alt="Recall against queries per second for four HNSW builds. Each line is one build's best trade-offs; the larger builds reach higher recall at lower speed." >
+    <figcaption>Recall against throughput. Each line is one build; each point is one <code>hnsw_ef</code> value.
+    Up and to the right is better.</figcaption>
+  </figure>
+  <h3>Results</h3>
+  <table>
+    <thead>
+      <tr><th>Build (m / ef_construct)</th><th>Max recall@10</th><th>QPS at max recall</th><th>Best QPS at recall 0.90</th><th>Best QPS at recall 0.95</th><th>Index time</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>8 / 64</td><td class="num">0.843</td><td class="num">1,847</td><td class="num">n/a</td><td class="num">n/a</td><td class="num">1.1 min</td></tr>
+      <tr><td>16 / 100 (Qdrant default)</td><td class="num">0.946</td><td class="num">1,390</td><td class="num">2,063</td><td class="num">n/a</td><td class="num">2.4 min</td></tr>
+      <tr><td>32 / 200</td><td class="num">0.986</td><td class="num">857</td><td class="num">3,218</td><td class="num">1,886</td><td class="num">4.8 min</td></tr>
+      <tr><td>48 / 400</td><td class="num">0.996</td><td class="num">731</td><td class="num">4,145</td><td class="num">2,575</td><td class="num">11.5 min</td></tr>
+    </tbody>
+  </table>
+  <p><a href="benchmarks/glove-100-hnsw/results.csv">All measurements (CSV)</a>
+  &middot; <a href="benchmarks/glove-100-hnsw/recall_vs_p99.svg">Latency chart</a>
+  &middot; <a href="https://github.com/sachinfrayne/jingra/tree/main/benchmarks/glove-100-hnsw">Run it yourself</a></p>
+  <p class="note">Run on one laptop with Qdrant and the benchmark client sharing four CPUs. Absolute speeds
+  will differ on server hardware. Differences of about 15% between neighboring builds are within
+  run-to-run noise.</p>
+</main>
+
+<footer>
+  <p>Built with <a href="https://github.com/sachinfrayne/jingra">jingra</a>. Qdrant and the GloVe and
+  DBpedia datasets belong to their respective owners.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,95 @@
+# Quantization benchmark: the one file to edit. Values here are read by the run; comments are
+# for you.
+#
+# This is a jingra experiment file (SPEC.md in the repository root) with a few differences:
+# corpus and queries name folders (Parquet, JSON Lines or .npy), and golden names the folder
+# with the correct answers. The prepare step reads them and writes work/experiment.yaml, the
+# file jingra runs. Unknown keys are an error, so a typo never falls back to a default.
+#
+# Before you start, delete the example files (data/example.parquet and queries/example.parquet)
+# and, for your own labels, golden/golden.jsonl and golden/fingerprint.json. Then copy your
+# vectors into data/ and your query vectors into queries/, run benchmarks/quantization/run.sh,
+# and read the results in work/report/. See README.md for the file formats, for keeping your
+# files outside the clone (DATA_DIR, QUERIES_DIR, GOLDEN_DIR), and for how long a run takes.
+
+# Names the run in results and reports, and the Qdrant collections (jingra-<name>-<build>).
+name: quantization
+
+# Qdrant version to test. 1.20 or newer is needed for TurboQuant 8-bit and the turbo8 and
+# turbo16 datatypes. run.sh starts this version.
+qdrant:
+  version: 1.20.3
+
+# How vectors are compared: cosine, dot, or euclid. Use what your embedding model expects.
+distance: cosine
+
+# Recall is measured on the top_k results of every query (recall@10 here).
+top_k: 10
+
+# Where your files are, relative to this file, and which fields hold the id and the vector.
+# .npy files carry no ids; their rows are numbered instead. Each folder must hold only your own
+# files, or the shipped example alone (see the note above). The field names must match your files.
+corpus:  { path: data,    id: id, vector: vector }
+queries: { path: queries, id: id, vector: vector }
+# Correct answers: computed by brute force when this folder has none, or your own labels.
+golden:  { path: golden }
+
+# HNSW graph settings, the same for every build (16 and 100 are Qdrant's defaults). A build can
+# override them with its own hnsw: { ... }.
+hnsw: { m: 16, ef_construct: 100 }
+
+# Query-time settings to sweep. Every build is run with every combination that makes sense for
+# it: builds without quantization only sweep hnsw_ef, and oversampling is only swept when
+# rescore is on (it has no effect without rescoring).
+sweep:
+  hnsw_ef: [16, 32, 64, 128, 256]
+  oversampling: [1.0, 2.0, 4.0]
+  rescore: [true, false]
+
+# What to compare. Each build is loaded into its own collection, one at a time. Delete or
+# comment out a line to skip it. The quantization and datatype values are copied unchanged
+# into Qdrant's collection settings, so any option in the Qdrant docs works here:
+# https://qdrant.tech/documentation/manage-data/quantization/
+builds:
+  # Full precision. Always keep one plain float32 build: it is the baseline on every chart, and
+  # the sanity check runs exact search on it.
+  - { name: float32,          group: baseline }
+
+  # Scalar: 8 bits per dimension (4x smaller).
+  - { name: scalar-int8,      group: scalar,  quantization: { scalar: { type: int8, quantile: 0.99 } } }
+
+  # TurboQuant: 8, 4, 2, 1.5 or 1 bits per dimension (4x to 32x smaller).
+  - { name: turbo-8bit,       group: turbo,   quantization: { turbo: { bits: bits8 } } }
+  - { name: turbo-4bit,       group: turbo,   quantization: { turbo: { bits: bits4 } } }
+  - { name: turbo-2bit,       group: turbo,   quantization: { turbo: { bits: bits2 } } }
+  - { name: turbo-1.5bit,     group: turbo,   quantization: { turbo: { bits: bits1_5 } } }
+  - { name: turbo-1bit,       group: turbo,   quantization: { turbo: { bits: bits1 } } }
+
+  # Binary: 1, 1.5 or 2 bits per dimension, plus 1-bit with 8-bit queries (asymmetric).
+  - { name: binary-1bit,      group: binary,  quantization: { binary: {} } }
+  - { name: binary-1.5bit,    group: binary,  quantization: { binary: { encoding: one_and_half_bits } } }
+  - { name: binary-2bit,      group: binary,  quantization: { binary: { encoding: two_bits } } }
+  - { name: binary-1bit-asym, group: binary,  quantization: { binary: { query_encoding: scalar8bits } } }
+
+  # Product: up to 64x smaller, usually slower and less accurate.
+  - { name: product-x16,      group: product, quantization: { product: { compression: x16 } } }
+
+  # Storage datatypes: the stored vectors themselves are smaller (no separate quantized copy).
+  - { name: float16-storage,  group: datatype, datatype: float16 }
+  - { name: turbo16-storage,  group: datatype, datatype: turbo16 }
+  - { name: turbo8-storage,   group: datatype, datatype: turbo8 }
+  - { name: turbo4-storage,   group: datatype, datatype: turbo4 }
+
+# Concurrent queries, and passes over all queries per setting (warmup passes are not scored).
+measure: { workers: 4, warmup: 1, rounds: 3 }
+
+# summary.md reports, per build, the fastest setting that reaches this recall.
+report: { title: Quantization, target_recall: 0.95 }
+
+# "./run.sh quick": a few builds and settings, for a fast check that everything works.
+# A profile picks builds by name, replaces the sweep keys it names and merges into measure.
+profiles:
+  quick:
+    builds: [float32, scalar-int8, turbo-4bit, binary-2bit, float16-storage]
+    sweep: { hnsw_ef: [32, 128], oversampling: [2.0], rescore: [true] }
+    measure: { rounds: 1 }

@@ -1,0 +1,44 @@
+# Quantization experiment. Run it through run.sh, which supplies the required environment:
+#   benchmarks/quantization/run.sh          (everything in experiment.yaml)
+#   benchmarks/quantization/run.sh quick    (the quick profile, a few minutes)
+name: jingra-quantization
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v${QDRANT_VERSION:?run this through benchmarks/quantization/run.sh}
+
+  # Reads data/, queries/ and golden/, writes golden answers back into golden/ when it computes
+  # them, and writes everything the benchmark needs into work/ (work/experiment.yaml and more).
+  prepare:
+    build:
+      context: .
+      dockerfile: Dockerfile.prepare
+    user: "${HOST_UID:-0}:${HOST_GID:-0}"
+    environment:
+      PROFILE:
+    volumes:
+      - ./:/experiment
+      # Your own folders, if you keep them outside the clone (see README.md). Defaults to the
+      # folders next to this file.
+      - ${DATA_DIR:-./data}:/experiment/data
+      - ${QUERIES_DIR:-./queries}:/experiment/queries
+      - ${GOLDEN_DIR:-./golden}:/experiment/golden
+      - ./work:/work
+
+  # The jingra image from the repository root. bench.sh runs jingra on work/experiment.yaml.
+  bench:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    user: "${HOST_UID:-0}:${HOST_GID:-0}"
+    entrypoint: ["/bin/bash", "/bench/bench.sh"]
+    working_dir: /work
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_GRPC_URL: http://qdrant:6334
+    volumes:
+      - ./work:/work
+      - ./bench.sh:/bench/bench.sh:ro
+    depends_on:
+      qdrant:
+        condition: service_started

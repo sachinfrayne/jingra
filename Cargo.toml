@@ -1,0 +1,49 @@
+[package]
+name = "jingra"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Measure recall against speed for Qdrant collections and query settings"
+license = "MIT"
+repository = "https://github.com/sachinfrayne/jingra"
+homepage = "https://jingra.com"
+readme = "README.md"
+keywords = ["qdrant", "vector-search", "benchmark", "hnsw", "quantization"]
+categories = ["command-line-utilities", "development-tools::profiling"]
+
+[[bin]]
+name = "jingra"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arrow = { version = "59", default-features = false }
+parquet = { version = "59", default-features = false, features = ["arrow", "snap", "zstd", "lz4", "flate2-rust_backend"] }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+futures = "0.3"
+half = "2"
+object_store = { version = "0.14", features = ["aws", "gcp", "azure"] }
+plotters = { version = "0.3", default-features = false, features = ["svg_backend", "bitmap_backend", "bitmap_encoder", "line_series", "point_series", "ab_glyph"] }
+qdrant-client = "1.19"
+rand = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
+uuid = { version = "1", features = ["v5", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

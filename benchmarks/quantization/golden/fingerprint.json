@@ -1,0 +1,8 @@
+{
+  "sha256": "c17da200a7311087bd4a4207936aafb095edd0a537c32081ad9dfa81e3c14a9f",
+  "generated_by": "brute force (jingra benchmarks/quantization)",
+  "distance": "cosine",
+  "top_k": 10,
+  "data_vectors": 5000,
+  "queries": 200
+}

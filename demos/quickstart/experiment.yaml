@@ -1,0 +1,45 @@
+# jingra quickstart: three builds of a small synthetic dataset, swept over hnsw_ef.
+# Run it with `make` in this folder (needs Docker or Podman, Python 3 with numpy and pyarrow).
+name: quickstart
+
+qdrant:
+  version: 1.20.3
+
+distance: cosine
+top_k: 10
+
+corpus:  { path: data/points.parquet, id: id, vector: vector }
+queries: { path: data/queries.parquet, id: id, vector: vector, truth: neighbors }
+
+# Qdrant only builds an HNSW index for segments above optimizers_config.indexing_threshold
+# (in KB); smaller ones are searched by brute force. This dataset is small, so each build sets
+# the threshold to 1 to index everything. Without it, every setting would measure exact search.
+builds:
+  - name: float32
+    group: baseline
+    collection: { optimizers_config: { indexing_threshold: 1 } }
+  - name: small-graph
+    group: hnsw
+    hnsw: { m: 8, ef_construct: 32 }
+    collection: { optimizers_config: { indexing_threshold: 1 } }
+  - name: scalar-int8
+    group: quantized
+    quantization: { scalar: { type: int8, quantile: 0.99, always_ram: true } }
+    collection: { optimizers_config: { indexing_threshold: 1 } }
+
+sweep:
+  hnsw_ef: [8, 16, 32, 64, 128]
+  oversampling: [1.0, 2.0]
+  rescore: [true]
+
+ingest: { clients: 2, batch: 500, wait_indexed: 10m }
+measure: { workers: 4, warmup: 1, rounds: 2 }
+
+results: file://./work/results
+report: { out: ./work/report, title: Quickstart }
+
+profiles:
+  quick:
+    builds: [float32]
+    sweep: { hnsw_ef: [16, 64] }
+    measure: { rounds: 1 }
