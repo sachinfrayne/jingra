@@ -4,3 +4,5 @@ benchmarks
 demos
 docs
 .git
+.env
+.env.*
